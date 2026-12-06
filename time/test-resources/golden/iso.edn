@@ -131,6 +131,10 @@
   :op :parse-month
   :in ["1899-12"]
   :expect {:refused :time/month-out-of-range}}
+ {:id :month/zero-go-refused
+  :op :parse-month
+  :in ["0001-01"]
+  :expect {:refused :time/month-out-of-range}}
 
  {:id :time/legacy-h
   :op :parse-time
@@ -144,6 +148,10 @@
   :op :parse-time
   :in ["8:30:15"]
   :expect {:hour 8 :minute 30 :second 15}}
+ {:id :time/legacy-hms-unpadded
+  :op :parse-time
+  :in ["8:5:3"]
+  :expect {:hour 8 :minute 5 :second 3}}
  {:id :time/legacy-zero
   :op :parse-time
   :in ["0"]
@@ -213,6 +221,32 @@
   :in [{:start {:year 2026 :month 11 :day 25} :end {:year 2026 :month 11 :day 25}}
        "America/Sao_Paulo" 1795661999000]
   :expect true}
+ {:id :period/missing-end-refused
+  :op :format-period
+  :in [{:start {:year 2026 :month 11 :day 25}}]
+  :expect {:refused :time/period-missing-bound}}
+ {:id :period/missing-start-refused
+  :op :format-period
+  :in [{:end {:year 2026 :month 11 :day 25}}]
+  :expect {:refused :time/period-missing-bound}}
+ {:id :period/inverted-refused
+  :op :format-period
+  :in [{:start {:year 2026 :month 11 :day 25} :end {:year 2026 :month 11 :day 20}}]
+  :expect {:refused :time/period-inverted}}
+ {:id :period/interval-missing-end-refused
+  :op :period->instant-interval
+  :in [{:start {:year 2026 :month 11 :day 25}} "America/Sao_Paulo"]
+  :expect {:refused :time/period-missing-bound}}
+ {:id :period/interval-inverted-refused
+  :op :period->instant-interval
+  :in [{:start {:year 2026 :month 11 :day 25} :end {:year 2026 :month 11 :day 20}}
+       "America/Sao_Paulo"]
+  :expect {:refused :time/period-inverted}}
+ {:id :period/year-rollover
+  :op :period->instant-interval
+  :in [{:start {:year 2026 :month 12 :day 31} :end {:year 2027 :month 1 :day 1}}
+       "America/Sao_Paulo"]
+  :expect [1798686000000 1798858800000]}
 
  {:id :zone/sao-paulo-2018-11-04-gap-refused
   :op :local-time->instant
@@ -300,7 +334,19 @@
   :op :instant->day
   :in [1795564800000 "America/Sao_Paulo"]
   :expect {:year 2026 :month 11 :day 24}}
+ {:id :instant/instant-to-day-utc
+  :op :instant->day
+  :in [1795654800000 "UTC"]
+  :expect {:year 2026 :month 11 :day 26}}
 
+ {:id :age/leap-birth-day-before-feb-28
+  :op :completed-years
+  :in [{:year 2000 :month 2 :day 29} {:year 2025 :month 2 :day 27} :leap/feb-28]
+  :expect 24}
+ {:id :age/leap-birth-day-before-mar-01
+  :op :completed-years
+  :in [{:year 2000 :month 2 :day 29} {:year 2025 :month 2 :day 27} :leap/mar-01]
+  :expect 24}
  {:id :age/leap-birth-read-2024-02-28-feb-28
   :op :completed-years
   :in [{:year 2000 :month 2 :day 29} {:year 2024 :month 2 :day 28} :leap/feb-28]

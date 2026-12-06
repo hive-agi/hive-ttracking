@@ -17,6 +17,7 @@
   (:require [hive-ttracking.time.day :as day]
             [hive-ttracking.time.error :as error]
             [hive-ttracking.time.month :as month]
+            [hive-ttracking.time.period :as period]
             [hive-ttracking.time.time-of-day :as tod]))
 
 (defn- ->int [s]
@@ -98,6 +99,9 @@
 (defn format-period
   "A Period as an object of two ISO Days, with the generic English keyword
    keys (:start :end) -- the facade renames them to the wire's common.v1
-   shape."
+   shape. The period is validated first: a missing end ->
+   :time/period-missing-bound, never the zero date; start > end ->
+   :time/period-inverted."
   [p]
-  {:start (format-day (:start p)) :end (format-day (:end p))})
+  (let [{:keys [start end]} (period/->period (:start p) (:end p))]
+    {:start (format-day start) :end (format-day end)}))
