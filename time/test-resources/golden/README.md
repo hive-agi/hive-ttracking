@@ -1,7 +1,7 @@
 # ttrack golden rows — `iso.edn`
 
 ttrack's own conformance suite for the ISO-8601 / RFC 3339 codecs, the calendar
-arithmetic, the zone seam and completed-years. **89 rows**, each
+arithmetic, the zone seam and completed-years. **100 rows**, each
 `{:id :op :in :expect}`, where `:expect` is a value or `{:refused <reason>}`.
 
 ## Why these ids, and who owns them
@@ -23,10 +23,10 @@ funeraria default: ttrack has no default zone.
 | `:day/…` | 26 | the ISO day codec, the 1900–2199 range edges, leap days, `days-between`, `add-days` |
 | `:month/…` | 7 | the ISO month codec, impossible/instant/range refusals |
 | `:time/…` | 12 | the legacy time layouts `H`/`H:M`/`H:M:S`, the `HH:MM`/`HH:MM:SS` format rule, out-of-range |
-| `:period/…` | 7 | the period format, `current-month`/`previous-month`, the half-open instant interval |
+| `:period/…` | 13 | the period format, `current-month`/`previous-month`, the half-open instant interval, the missing-bound and inverted refusals, the year rollover |
 | `:zone/…` | 14 | DST gap and overlap in America/Sao_Paulo (2018-11-04, 2019-02-16/17), day-start, `today` in three zones |
-| `:instant/…` | 7 | the RFC 3339 instant codec, offset normalisation, instant≠day |
-| `:age/…` | 16 | completed-years under BOTH leap policies, incl. the 2000-02-29 birth |
+| `:instant/…` | 8 | the RFC 3339 instant codec, offset normalisation, instant≠day |
+| `:age/…` | 18 | completed-years under BOTH leap policies, incl. the 2000-02-29 birth |
 
 ## The eight asserted categories
 
@@ -35,6 +35,12 @@ each of: DST gap and overlap; leap days; completed-years under both policies;
 the 1900–2199 range edges (1899 and 2200 refused); the day/month/period codecs;
 the legacy time formats; instant vs day; `today` in UTC, America/Sao_Paulo and
 Asia/Tokyo.
+
+A second test (`golden-covers-every-required-case`) pins named case ids, so a
+category hit by one row cannot hide a missing case: the period missing-bound and
+inverted refusals, the year rollover, the DST rows, the range and Go-zero
+refusals, the leap-birth day-before rows, the unpadded legacy time and the
+instant-to-day in UTC.
 
 ## Full id list
 
@@ -57,7 +63,7 @@ Asia/Tokyo.
 `:month/range-1899-refused`.
 
 ### `:time/…`
-`:time/legacy-h`, `:time/legacy-hm`, `:time/legacy-hms`, `:time/legacy-zero`,
+`:time/legacy-h`, `:time/legacy-hm`, `:time/legacy-hms`, `:time/legacy-hms-unpadded`, `:time/legacy-zero`,
 `:time/format-hm`, `:time/format-hms`, `:time/format-midnight`,
 `:time/trailing-colon-refused`, `:time/text-refused`, `:time/hour-24-50-refused`,
 `:time/hour-24-00-refused`, `:time/minute-60-refused`.
@@ -65,7 +71,10 @@ Asia/Tokyo.
 ### `:period/…`
 `:period/format`, `:period/current-month`, `:period/previous-month`,
 `:period/end-exclusive`, `:period/contains-start-inclusive`,
-`:period/contains-end-exclusive`, `:period/contains-last-second`.
+`:period/contains-end-exclusive`, `:period/contains-last-second`,
+`:period/missing-end-refused`, `:period/missing-start-refused`,
+`:period/inverted-refused`, `:period/interval-missing-end-refused`,
+`:period/interval-inverted-refused`, `:period/year-rollover`.
 
 ### `:zone/…`
 `:zone/sao-paulo-2018-11-04-gap-refused`,
@@ -82,7 +91,7 @@ Asia/Tokyo.
 `:instant/parse-rfc3339`, `:instant/parse-offset-normalised`,
 `:instant/format`, `:instant/format-millis`, `:instant/parse-day-string-refused`,
 `:instant/instant-to-day-sao-paulo`,
-`:instant/instant-to-day-sao-paulo-previous`.
+`:instant/instant-to-day-sao-paulo-previous`, `:instant/instant-to-day-utc`.
 
 ### `:age/…`
 `:age/leap-birth-read-2024-02-28-feb-28`, `:age/leap-birth-read-2024-02-28-mar-01`,
@@ -92,4 +101,5 @@ Asia/Tokyo.
 `:age/ordinary-anniversary`, `:age/ordinary-day-before-anniversary`,
 `:age/anniversary-01-01`, `:age/anniversary-01-03`,
 `:age/leap-birth-before-march-anniversary`, `:age/before-birth-refused`,
-`:age/missing-policy-refused`, `:age/unknown-policy-refused`.
+`:age/missing-policy-refused`, `:age/unknown-policy-refused`,
+`:age/leap-birth-day-before-feb-28`, `:age/leap-birth-day-before-mar-01`.

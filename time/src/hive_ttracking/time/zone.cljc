@@ -23,6 +23,7 @@
    :second, :start :end)."
   (:require [hive-ttracking.time.day :as day]
             [hive-ttracking.time.error :as error]
+            [hive-ttracking.time.period :as period]
             [hive-ttracking.time.time-of-day :as tod]))
 
 (def ^:private ms-day 86400000)
@@ -205,10 +206,13 @@
 
 (defn period->instant-interval
   "A Period as a HALF-OPEN interval of instants [start@00:00, (end+1)@00:00) in
-   `zone`. Never +86400 s, never 23:59:59."
+   `zone`. Never +86400 s, never 23:59:59. The period is validated first: a
+   missing end -> :time/period-missing-bound, start > end ->
+   :time/period-inverted."
   [p zone]
-  [(day-start (:start p) zone)
-   (day-start (day/add-days (:end p) 1) zone)])
+  (let [{:keys [start end]} (period/->period (:start p) (:end p))]
+    [(day-start start zone)
+     (day-start (day/add-days end 1) zone)]))
 
 (defn period-contains-instant?
   "a <= t < b."
