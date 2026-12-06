@@ -1,0 +1,11 @@
+{:paths []
+ :tasks
+ {;; Babashka checks of the repository's CI contract. staging-gate.yml runs
+  ;; `bb test:bb` whenever this task exists. The library suites stay on the
+  ;; JVM (clojure -M:test at the root, bb test:clj in time/).
+  test:bb {:extra-paths ["bb-test"]
+           :requires ([clojure.test :as t]
+                      [hive-ttracking.ci.release-workflow-test])
+           :task (let [{:keys [fail error]} (t/run-tests 'hive-ttracking.ci.release-workflow-test)]
+                   (when (pos? (+ fail error))
+                     (System/exit 1)))}}}
