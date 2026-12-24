@@ -86,17 +86,19 @@
   "The ExportTraceServiceRequest of `spans`, one resource per source app.
    opts: :service names the app of a span whose source has none; :scope names
    the library that recorded the spans, and prefixes the attributes that
-   carry a span's type and actor."
-  [spans {:keys [service scope]}]
+   carry a span's type and actor; :as-given? keeps the spans of an app in the
+   order given, where the default is oldest first."
+  [spans {:keys [service scope as-given?]}]
   {:resourceSpans
    (->> (group-by #(str (or (get-in % [:source :target]) service)) spans)
         (sort-by key)
         (mapv (fn [[app ss]]
                 {:resource   {:attributes (attributes {:service.name app})}
                  :scopeSpans [{:scope {:name scope}
-                               :spans (mapv #(wire-span scope %) (span/chronological ss))}]})))})
+                               :spans (mapv #(wire-span scope %) (if as-given? ss (span/chronological ss)))}]})))})
 
 (m/=> attr-name [:=> [:cat :any] :string])
 (m/=> nanos [:=> [:cat number?] :string])
-(m/=> request [:=> [:cat [:sequential :map] [:map [:service :string] [:scope :string]]]
+(m/=> request [:=> [:cat [:sequential :map] [:map [:service :string] [:scope :string]
+                                               [:as-given? {:optional true} [:maybe :boolean]]]]
                [:map [:resourceSpans [:vector :map]]]])

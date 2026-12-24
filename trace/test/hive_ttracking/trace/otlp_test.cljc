@@ -61,6 +61,13 @@
       "service.name from the span's source, else the exporter's")
   (is (= #{"my.lib"} (set (map #(-> % :scopeSpans first :scope :name) (:resourceSpans request))))))
 
+(deftest oldest-first-unless-the-order-is-the-writers
+  (let [names (fn [opts] (->> (otlp/request [(assoc (second spans) :start 5) (assoc (second spans) :name "early")]
+                                            (merge {:service "a" :scope "s"} opts))
+                              :resourceSpans first :scopeSpans first :spans (map :name)))]
+    (is (= ["early" "boom"] (names {})))
+    (is (= ["boom" "early"] (names {:as-given? true})))))
+
 (deftest a-span-in-the-collector's-words
   (let [s (wire "GET /x") a (attrs s)]
     (is (= 2 (:kind s)) "SERVER is 2")
