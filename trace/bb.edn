@@ -1,0 +1,17 @@
+{:paths ["src" "test"]
+ :deps  {metosin/malli {:mvn/version "0.20.3"}}
+ :tasks
+ {test:clj   {:task (shell "clojure -M:test")}
+  ;; The exporters run on babashka too: a script traces without a JVM.
+  test:bb    {:requires ([clojure.test :as t]
+                         [hive-ttracking.trace.context-test]
+                         [hive-ttracking.trace.export-test]
+                         [hive-ttracking.trace.otlp-test]
+                         [hive-ttracking.trace.read-test])
+              :task (let [{:keys [fail error]} (t/run-tests 'hive-ttracking.trace.context-test
+                                                            'hive-ttracking.trace.export-test
+                                                            'hive-ttracking.trace.otlp-test
+                                                            'hive-ttracking.trace.read-test)]
+                      (when (pos? (+ fail error))
+                        (System/exit 1)))}
+  test:cljs  {:task (do (shell "npx shadow-cljs compile test") (shell "node out/test.js"))}}}
