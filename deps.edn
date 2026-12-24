@@ -2,6 +2,9 @@
  :deps {org.clojure/clojure {:mvn/version "1.12.8"}
         com.taoensso/timbre {:mvn/version "6.8.0"}
 
+        ;; The trace/ module of this repository: traceparent, spans, exporters
+        io.github.hive-agi/hive-ttracking-trace {:mvn/version "0.1.1"}
+
         ;; hive-dsl — Result monad, rescue/guard DSL, bounded-atom, ADTs
         io.github.hive-agi/hive-dsl {:mvn/version "0.8.4"}
 

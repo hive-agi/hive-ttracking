@@ -32,13 +32,14 @@ io.github.hive-agi/hive-ttracking-trace {:mvn/version "0.1.1"}   ; trace/: spans
 ## Usage
 
 ```clojure
-(require '[hive-ttracking.core :as tt])
+(require '[hive-ttracking.core :as tt]
+         '[hive-ttracking.track :as track])
 
-(tt/with-tracker [t {}]
+(tt/with-tracker (track/make-atom-tracker)
   (tt/track {:name :fetch} (fetch! url))
-  (tt/track {:name :parse} (parse body)))   ;; both land in `t`
+  (tt/track {:name :parse} (parse body)))   ;; both land in that tracker
 
-(tt/track-race {:name :either} (a) (b))
+(tt/track-race {:name :either} {:a a! :b b!})
 ```
 
 ## Bounded contexts
@@ -52,6 +53,7 @@ io.github.hive-agi/hive-ttracking-trace {:mvn/version "0.1.1"}   ; trace/: spans
 | `hive-ttracking.bench` | Warmup + N timed iterations, p50/p95/p99/min/max/mean/stddev, and a `defbench` macro wrapping `deftest` with a p95 threshold assertion |
 | `hive-ttracking.events` | Pure builders for the `:tt/*` event namespace, with a defensive publish wrapper over `hive.events/dispatch` |
 | `hive-ttracking.instrument` | Pass-through `defrecord`/`reify` wrappers for protocols — wrapped code is untouched, no call sites rewritten |
+| `hive-ttracking.export` | Tracked spans to a telemetry backend, through any exporter of the trace module |
 | `hive-ttracking.init` | `IAddon` init hook, invoked when the library is on the classpath and enabled by config |
 
 ## Traces: `hive-ttracking-trace`
@@ -91,6 +93,25 @@ nothing else from here.
 
 An exporter answers `{:ok n}` or `{:error ...}` and never throws. A new backend
 is a new method of `make`. The read side, querying Tempo, is `hive-observability`.
+
+### Tracked work as spans
+
+`hive-ttracking.export` sends every span a tracker closes to any exporter of the
+trace module. Tracking code does not change.
+
+```clojure
+(require '[hive-ttracking.export :as export]
+         '[hive-ttracking.track :as track])
+
+(tt/with-tracker (export/tracker (track/make-atom-tracker) exporter
+                                 {:trace-context current-trace})   ; optional
+  (tt/track {:name :fetch :tags {:rows 3}} (fetch! url)))
+```
+
+Tags become attributes. The result of the work is never sent, and the message of
+a failure only with `:error-text? true`. `:trace-context` is a fn that answers a
+`hive-ttracking.tracecontext` context or nil: under one, the spans join the
+caller's trace. An exporter that fails does not reach the tracked work.
 
 ## Two design constraints worth knowing
 

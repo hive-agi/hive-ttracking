@@ -14,12 +14,15 @@
       :flags     2 lower-hex chars (bit 0 = sampled)
       :tracestate [\"k=v\" ...]}   ; optional, opaque members, at most 32
 
-   Only version 00 is accepted; version ff is invalid by the spec and any
-   other version is refused rather than parsed by the forward-compat rule.
+   Ids and the header text are hive-ttracking.trace.context's; this ns adds
+   :parent-id and :version to the context, `tracestate`, and a strict reading:
+   only the exact text `format-traceparent` writes is accepted, so upper case,
+   surrounding white space and every version but 00 are refused.
    `tracestate` members are kept opaque: they are split on commas, trimmed
    of optional white space, empty members dropped, and otherwise passed
    through unchanged. A header of more than 32 members is discarded whole."
-  (:require [clojure.string :as str]))
+  (:require [clojure.string :as str]
+            [hive-ttracking.trace.context :as w3c]))
 
 ;; ---------------------------------------------------------------------------
 ;; Constants
@@ -28,12 +31,6 @@
 (def version "00")
 (def max-tracestate-members 32)
 
-(def ^:private traceparent-re
-  #"([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})")
-
-(def ^:private zero-trace-id (apply str (repeat 32 \0)))
-(def ^:private zero-span-id  (apply str (repeat 16 \0)))
-
 ;; ---------------------------------------------------------------------------
 ;; Field predicates
 ;; ---------------------------------------------------------------------------
@@ -41,16 +38,12 @@
 (defn trace-id?
   "True iff `s` is 32 lower-hex chars and not all zero."
   [s]
-  (boolean (and (string? s)
-                (re-matches #"[0-9a-f]{32}" s)
-                (not= s zero-trace-id))))
+  (w3c/trace-id? s))
 
 (defn span-id?
   "True iff `s` is 16 lower-hex chars and not all zero (a valid parent-id)."
   [s]
-  (boolean (and (string? s)
-                (re-matches #"[0-9a-f]{16}" s)
-                (not= s zero-span-id))))
+  (w3c/span-id? s))
 
 (defn flags?
   "True iff `s` is 2 lower-hex chars."
@@ -73,18 +66,17 @@
                                        (not (str/includes? % ",")))
                                  tracestate))))))
 
-(defn- hex->int [s]
-  #?(:clj  (Integer/parseInt s 16)
-     :cljs (js/parseInt s 16)))
-
 (defn sampled?
   "True iff the sampled bit (0x01) of the context's flags is set."
   [{:keys [flags]}]
-  (and (flags? flags) (odd? (hex->int flags))))
+  (and (flags? flags) (w3c/sampled? {:flags flags})))
 
 ;; ---------------------------------------------------------------------------
 ;; traceparent
 ;; ---------------------------------------------------------------------------
+
+(defn- ->w3c [{:keys [trace-id parent-id flags]}]
+  {:trace-id trace-id :span-id parent-id :flags flags})
 
 (defn parse-traceparent
   "Parse a traceparent header value. Returns a context map (without
@@ -92,17 +84,16 @@
    wrong length, upper-case hex, all-zero trace-id or parent-id, version
    ff or any version other than 00."
   [s]
-  (when (string? s)
-    (when-let [[_ v tid pid fl] (re-matches traceparent-re s)]
-      (when (and (= v version) (trace-id? tid) (span-id? pid))
-        {:version v :trace-id tid :parent-id pid :flags fl}))))
+  (when-let [{:keys [trace-id span-id flags] :as ctx} (w3c/parse-traceparent s)]
+    (when (= s (w3c/traceparent ctx))
+      {:version version :trace-id trace-id :parent-id span-id :flags flags})))
 
 (defn format-traceparent
   "Format a context as a traceparent header value. Returns nil when the
    context is not valid (never emits a header a parser would refuse)."
-  [{:keys [trace-id parent-id flags] :as ctx}]
+  [ctx]
   (when (valid? ctx)
-    (str version "-" trace-id "-" parent-id "-" flags)))
+    (w3c/traceparent (->w3c ctx))))
 
 ;; ---------------------------------------------------------------------------
 ;; tracestate (opaque)
