@@ -136,3 +136,6 @@ jobs:
                 echo "no runnable :test alias or bb test task; declared classpath resolved"
               fi ;;
           esac
+
+  modules:
+    uses: ./.github/workflows/modules.yml
