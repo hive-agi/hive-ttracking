@@ -15,7 +15,10 @@
   (:require [hive-ttracking.trace.context :as ctx]
             [malli.core :as m]))
 
-(def Status [:enum :ok :error])
+(def Status
+  "How it ended. :unset claims nothing, as OpenTelemetry asks of a library that
+   only knows it saw no error; an absent status is read as :ok."
+  [:enum :unset :ok :error])
 
 (def Kind
   "OpenTelemetry SpanKind: who is on which side of the work."
@@ -36,13 +39,17 @@
    :service     :service.name})
 
 (def Span
-  "One span. :start and :end are epoch milliseconds, fractional allowed."
+  "One span. :start and :end are epoch milliseconds, fractional allowed; a
+   ratio keeps every nanosecond. :type says what happened to this library's
+   readers; a span whose attributes already do needs none. :trace-state is the
+   caller's `tracestate` header."
   [:map
    [:trace-id ctx/TraceId]
    [:span-id ctx/SpanId]
    [:parent-id {:optional true} [:maybe ctx/SpanId]]
    [:name :string]
-   [:type :keyword]
+   [:type {:optional true} :keyword]
+   [:trace-state {:optional true} [:maybe :string]]
    [:kind {:optional true} Kind]
    [:start number?]
    [:end {:optional true} [:maybe number?]]
