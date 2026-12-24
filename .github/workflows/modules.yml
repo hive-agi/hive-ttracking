@@ -1,0 +1,96 @@
+name: modules
+
+# The suites of the module directories (time/, trace/), each a coordinate with
+# its own deps.edn, on every host it promises: the JVM, babashka and node.
+# pr.yml and staging-gate.yml call this file, so a module is checked before its
+# release job sees it. It never publishes.
+#
+# Runs unchanged on GitHub Actions and Gitea Actions, so the Clojure CLI comes
+# from the official installer rather than DeLaGuardo/setup-clojure.
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  module:
+    name: ${{ matrix.module }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [time, trace]
+    defaults:
+      run:
+        working-directory: ${{ matrix.module }}
+    env:
+      CLOJURE_CLI_VERSION: 1.12.7.1681
+      BABASHKA_VERSION: 1.13.230
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Cache Maven and gitlibs
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.gitlibs
+          key: deps-${{ matrix.module }}-${{ runner.os }}-${{ hashFiles(format('{0}/deps.edn', matrix.module), format('{0}/bb.edn', matrix.module)) }}
+          restore-keys: |
+            deps-${{ matrix.module }}-${{ runner.os }}-
+
+      - name: Setup Clojure CLI
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/clj-install.sh \
+            "https://download.clojure.org/install/linux-install-${CLOJURE_CLI_VERSION}.sh"
+          chmod +x /tmp/clj-install.sh
+          sudo /tmp/clj-install.sh
+          clojure --version
+
+      - name: Verify licence
+        run: |
+          set -euo pipefail
+          out=$(clojure -T:build verify-license :strict true 2>&1) || { printf '%s\n' "$out"; exit 1; }
+          printf '%s\n' "$out"
+          if printf '%s\n' "$out" | grep -qF 'WARNING: license inconsistency'; then
+            echo "licence drift: LICENSE, version.edn and SPDX headers disagree"
+            exit 1
+          fi
+
+      - name: JVM tests
+        run: clojure -M:test
+
+      - name: Babashka tests
+        run: |
+          set -euo pipefail
+          if ! grep -qF 'test:bb' bb.edn; then
+            echo "no test:bb task in bb.edn; skipping"
+            exit 0
+          fi
+          curl -fsSL -o /tmp/bb.tar.gz \
+            "https://github.com/babashka/babashka/releases/download/v${BABASHKA_VERSION}/babashka-${BABASHKA_VERSION}-linux-amd64-static.tar.gz"
+          sudo tar -xzf /tmp/bb.tar.gz -C /usr/local/bin bb
+          bb --version
+          bb test:bb
+
+      # One build, run in three process zones: code that reads the process zone
+      # fails in one of them.
+      - name: ClojureScript tests
+        run: |
+          set -euo pipefail
+          node --version
+          clojure -J-Xmx2g -M:cljs -m shadow.cljs.devtools.cli compile test
+          for tz in UTC America/Sao_Paulo Asia/Tokyo; do
+            echo "-- TZ=$tz"
+            TZ=$tz node out/test.js
+          done
