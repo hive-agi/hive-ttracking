@@ -63,6 +63,12 @@
 (defn now-millis ^long []
   (.toEpochMilli (now-instant)))
 
+(defn now-epoch-ms
+  "Epoch milliseconds with the fraction the clock gives."
+  ^double []
+  (let [t (now-instant)]
+    (+ (* 1e3 (.getEpochSecond t)) (/ (.getNano t) 1e6))))
+
 (defn ^LocalDateTime now-local-date-time []
   (LocalDateTime/now *clock*))
 
