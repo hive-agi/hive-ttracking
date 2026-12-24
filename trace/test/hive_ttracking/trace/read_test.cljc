@@ -45,6 +45,12 @@
     (is (= ["click Save" "POST /api/save"] (:path (first (filter #(= :http-server-error (:finding %)) fs)))))
     (is (not-any? #(= :slow (:finding %)) (read/findings spans {:slow-ms 5000})) "the slow threshold is an option")))
 
+(deftest a-span-without-a-type-reads-like-any-other
+  (let [bare (dissoc (span "a" nil "chat m") :type)]
+    (is (= [#{:app/step}] (map :types (read/summaries [bare (span "b" "a" "step")]))))
+    (is (= ["chat m"] (map :name (read/metrics [bare]))))
+    (is (str/ends-with? (first (read/outline [bare])) " ok chat m"))))
+
 (deftest a-cycle-of-parents-still-ends
   (let [spans [(span "a" "b" "one" :status :error) (span "b" "a" "two")]]
     (is (= ["two" "one"] (take-last 2 (:path (first (read/findings spans))))))))
