@@ -37,11 +37,36 @@
   (is (= "1000000" (otlp/nanos 1)))
   (is (= "1001000000" (otlp/nanos 1000.9999999))))
 
+#?(:cljs nil
+   :default
+   (deftest a-ratio-keeps-every-nanosecond
+     (is (= "1795614066691816123" (otlp/nanos (/ 1795614066691816123 1000000))))
+     (is (= "5000000000" (otlp/nanos (/ 5000000000 1000000))))))
+
+(deftest a-span-of-another-vocabulary
+  (let [wire (fn [s] (-> (otlp/request [(merge {:trace-id trace-id :span-id "aaaaaaaaaaaaaaaa" :name "chat m"
+                                                :kind :client :start 0 :end 1 :attrs {(keyword "gen_ai.operation.name") "chat"}}
+                                               s)]
+                                       {:service "a" :scope "my.lib"})
+                         (get-in [:resourceSpans 0 :scopeSpans 0 :spans 0])))]
+    (is (= [{:key "gen_ai.operation.name" :value {:stringValue "chat"}}] (:attributes (wire {})))
+        "no type, so no attribute of the scope's own")
+    (is (= [{:code 1} {} {:code 2}] (map #(:status (wire {:status %})) [nil :unset :error])))
+    (is (= "vendor=x,other=y" (:traceState (wire {:trace-state "vendor=x,other=y"}))))
+    (is (not (contains? (wire {:trace-state nil}) :traceState)))))
+
 (deftest one-resource-per-app
   (is (= ["api" "fallback"]
          (map #(-> % :resource :attributes first :value :stringValue) (:resourceSpans request)))
       "service.name from the span's source, else the exporter's")
   (is (= #{"my.lib"} (set (map #(-> % :scopeSpans first :scope :name) (:resourceSpans request))))))
+
+(deftest oldest-first-unless-the-order-is-the-writers
+  (let [names (fn [opts] (->> (otlp/request [(assoc (second spans) :start 5) (assoc (second spans) :name "early")]
+                                            (merge {:service "a" :scope "s"} opts))
+                              :resourceSpans first :scopeSpans first :spans (map :name)))]
+    (is (= ["early" "boom"] (names {})))
+    (is (= ["boom" "early"] (names {:as-given? true})))))
 
 (deftest a-span-in-the-collector's-words
   (let [s (wire "GET /x") a (attrs s)]

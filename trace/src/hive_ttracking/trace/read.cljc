@@ -48,7 +48,7 @@
              :ms       (- end (:start (first spans)))
              :spans    (count spans)
              :errors   (count (filter span/failed? spans))
-             :types    (into (sorted-set) (map :type) spans)}
+             :types    (into (sorted-set) (keep :type) spans)}
       (some :actor spans)  (assoc :actors (into (sorted-set) (keep :actor) spans))
       (some :source spans) (assoc :apps (into (sorted-set) (keep (comp :target :source)) spans)))))
 
