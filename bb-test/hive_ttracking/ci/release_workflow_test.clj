@@ -1,12 +1,14 @@
 (ns hive-ttracking.ci.release-workflow-test
   "The contract of .github/workflows/release.yml, checked as data.
 
-   The repository publishes two coordinates: the root tree (tag v*) and
-   time/ (tag time-v*). A published pom is immutable, so the workflow must
+   The repository publishes three coordinates: the root tree (tag v*), time/
+   (tag time-v*) and trace/ (tag trace-v*). A published pom is immutable, so
+   the workflow must
    (a) gate each release on its own licence check and suite, (b) tag only
    after the deploy succeeded, and (c) release a module only when a push
    changed that module. Run from the repository root: `bb test:bb`."
   (:require [clj-yaml.core :as yaml]
+            [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -28,14 +30,15 @@
 (defn- uses [prefix] #(some-> (get % "uses") (str/starts-with? prefix)))
 (defn- step [id pred] (some #(when (pred %) %) (steps id)))
 
-(deftest push-trigger-covers-both-modules
+(deftest push-trigger-covers-every-module
   (let [paths (set (get-in (trigger) ["push" "paths"]))]
     (testing "the root triggers of PR #17 stay"
       (doseq [p ["src/**" "resources/**" "deps.edn" "version.edn" "VERSION"
                  "test/**" "tests.edn" ".github/workflows/**"]]
         (is (contains? paths p) p)))
-    (testing "a time/-only push starts the workflow"
-      (is (contains? paths "time/**"))))
+    (testing "a push to one module starts the workflow"
+      (is (contains? paths "time/**"))
+      (is (contains? paths "trace/**"))))
   (is (= ["main" "master"] (get-in (trigger) ["push" "branches"]))))
 
 (defn- assert-release-job
@@ -71,16 +74,35 @@
   (assert-release-job "release" "v")
   (is (nil? (get-in (job "release") ["defaults" "run" "working-directory"]))))
 
-(deftest time-release-job-matches-root
-  (assert-release-job "release-time" "time-v")
-  (is (= "time" (get-in (job "release-time") ["defaults" "run" "working-directory"])))
-  (is (str/includes? (get-in (step "release-time" (uses "actions/cache")) ["with" "key"])
-                     "time/deps.edn"))
-  (testing "the time tag scan never reads the root v* stream"
-    (is (str/includes? (get (step "release-time" (named "Resolve release base from tags")) "run" "")
-                       "git tag -l 'time-v[0-9]*'")))
-  (testing "the strict licence gate in time/ has a LICENSE to read"
-    (is (.isFile (io/file "time/LICENSE")))))
+(def ^:private modules ["time" "trace"])
+
+(deftest a-module-release-job-matches-root
+  (doseq [module modules
+          :let [id (str "release-" module)]]
+    (assert-release-job id (str module "-v"))
+    (is (= module (get-in (job id) ["defaults" "run" "working-directory"])))
+    (is (str/includes? (get-in (step id (uses "actions/cache")) ["with" "key"])
+                       (str module "/deps.edn")))
+    (testing (str id ": the tag scan reads no other stream")
+      (is (str/includes? (get (step id (named "Resolve release base from tags")) "run" "")
+                         (str "git tag -l '" module "-v[0-9]*'"))))
+    (testing (str id ": publishes its own coordinate, and the strict licence gate has a LICENSE")
+      (is (= (symbol "io.github.hive-agi" (str "hive-ttracking-" module))
+             (:lib (edn/read-string (slurp (io/file module "version.edn"))))))
+      (is (.isFile (io/file module "LICENSE"))))))
+
+(deftest a-module-is-checked-before-it-can-release
+  (let [read-yaml #(yaml/parse-string (slurp (str ".github/workflows/" %)) :keywords false)
+        checks    (get-in (read-yaml "modules.yml") ["jobs" "module"])
+        ran       (str/join "\n" (keep #(get % "run") (get checks "steps")))]
+    (is (= modules (get-in checks ["strategy" "matrix" "module"])))
+    (testing "on every host a module promises"
+      (doseq [host ["clojure -M:test" "bb test:bb" "node out/test.js"]]
+        (is (str/includes? ran host) host)))
+    (doseq [caller ["pr.yml" "staging-gate.yml"]]
+      (is (= "./.github/workflows/modules.yml"
+             (get-in (read-yaml caller) ["jobs" "modules" "uses"]))
+          caller))))
 
 ;; ── Per-job path gate ───────────────────────────────────────────────────────
 
@@ -89,33 +111,38 @@
 
 (defn- releases
   "Which modules the classifier releases for `changed` paths, the way the
-   step's `grep -qE` reads them: one path per line, either regex may match."
+   step's `grep -qE` reads them: one path per line, any regex may match."
   [changed]
   (let [env (classifier-env)
         hit? (fn [k] (boolean (some #(re-find (re-pattern (get env k)) %) changed)))]
     (cond-> #{}
       (hit? "ROOT_PATHS") (conj :root)
-      (hit? "TIME_PATHS") (conj :time))))
+      (hit? "TIME_PATHS") (conj :time)
+      (hit? "TRACE_PATHS") (conj :trace))))
 
 (deftest each-release-job-is-gated-on-its-own-paths
-  (testing "both release jobs wait for the classifier and read their own output"
-    (is (= "changes" (get (job "release") "needs")))
-    (is (= "changes" (get (job "release-time") "needs")))
-    (is (= "needs.changes.outputs.root == 'true'" (get (job "release") "if")))
-    (is (= "needs.changes.outputs.time == 'true'" (get (job "release-time") "if"))))
-  (testing "the classifier step greps both regexes against the pushed diff"
+  (testing "every release job waits for the classifier and reads its own output"
+    (doseq [[id output] {"release" "root" "release-time" "time" "release-trace" "trace"}]
+      (is (= "changes" (get (job id) "needs")) id)
+      (is (= (str "needs.changes.outputs." output " == 'true'") (get (job id) "if")) id)
+      (is (= (str "${{ steps.classify.outputs." output " }}") (get-in (job "changes") ["outputs" output])) id)))
+  (testing "the classifier step greps every regex against the pushed diff"
     (let [run (get (some #(when (= "classify" (get % "id")) %) (get (job "changes") "steps")) "run" "")]
       (is (str/includes? run "grep -qE \"$ROOT_PATHS\""))
-      (is (str/includes? run "grep -qE \"$TIME_PATHS\""))))
+      (is (str/includes? run "grep -qE \"$TIME_PATHS\""))
+      (is (str/includes? run "grep -qE \"$TRACE_PATHS\""))))
   (testing "a time/-only push releases time only"
     (is (= #{:time} (releases ["time/src/hive_ttracking/time/core.cljc"])))
     (is (= #{:time} (releases ["time/VERSION" "time/tests.edn" "time/deps.edn"]))))
-  (testing "a root push releases root only, never an unchanged time jar"
+  (testing "a trace/-only push releases trace only"
+    (is (= #{:trace} (releases ["trace/src/hive_ttracking/trace/span.cljc"])))
+    (is (= #{:trace} (releases ["trace/VERSION" "trace/LICENSE" "trace/test/hive_ttracking/trace/read_test.cljc"]))))
+  (testing "a root push releases root only, never an unchanged module jar"
     (is (= #{:root} (releases ["src/hive_ttracking/track.clj"])))
     (is (= #{:root} (releases ["VERSION" "version.edn" "deps.edn" "tests.edn"])))
     (is (= #{:root} (releases ["test/hive_ttracking/track_test.clj"]))))
   (testing "a docs-only push releases nothing"
-    (is (= #{} (releases ["README.md" "PLAN.md" "time/CHANGELOG.md"])))
+    (is (= #{} (releases ["README.md" "PLAN.md" "time/CHANGELOG.md" "trace/CHANGELOG.md"])))
     (is (= #{} (releases ["README.md"]))))
-  (testing "a release.yml change exercises both pipelines"
-    (is (= #{:root :time} (releases [".github/workflows/release.yml"])))))
+  (testing "a release.yml change exercises every pipeline"
+    (is (= #{:root :time :trace} (releases [".github/workflows/release.yml"])))))

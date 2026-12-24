@@ -1,0 +1,1 @@
+## 0.1.0 — first release: the span model, W3C Trace Context, readings of a trace (tree, summary, timeline, findings, RED metrics, outline), OTLP/JSON, and the exporters (memory, file, OTLP over HTTP) behind one port, with a bounded queue

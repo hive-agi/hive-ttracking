@@ -2,7 +2,8 @@ name: pr
 
 # Pull-request check. The steps are defined once, in the composite action
 # hive-agi/hive-build .github/actions/pr-ci on github.com; this file only
-# calls it. Bump the pinned commit, never copy the steps here.
+# calls it. Bump the pinned commit, never copy the steps here. The action runs
+# at the root only; modules.yml checks time/ and trace/.
 
 on:
   pull_request:
@@ -27,3 +28,6 @@ jobs:
           java-version: '25'
           maven-username: ${{ secrets.MAVEN_USERNAME }}
           maven-token: ${{ secrets.MAVEN_TOKEN }}
+
+  modules:
+    uses: ./.github/workflows/modules.yml
